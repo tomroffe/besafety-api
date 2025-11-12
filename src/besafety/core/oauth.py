@@ -1,12 +1,15 @@
+import logging
 from typing import Any
 
 import jwt
 from authlib.integrations.starlette_client import OAuth
-from fastapi import Request
+from fastapi import HTTPException, Request
 from itsdangerous import URLSafeTimedSerializer
 
 from besafety.core.config import settings
 from besafety.schemas.oauth import OAuthUserInfo, Provider
+
+logger = logging.getLogger(__name__)
 
 oauth = OAuth()
 
@@ -21,10 +24,8 @@ oauth.register(
     server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
     client_kwargs={
         "scope": "openid email profile",
-        "prompt": "select_account",  # or "select_account"
-        "nonce": lambda: serializer.dumps(
-            {"provider": "google"}
-        ),  # will be verified later
+        "prompt": "select_account",
+        "nonce": lambda: serializer.dumps({"provider": "google"}),
     },
 )
 
@@ -34,8 +35,12 @@ oauth.register(
     client_secret=settings.MICROSOFT_CLIENT_SECRET,
     server_metadata_url="https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
     client_kwargs={
-        "scope": "openid email profile",
-        "prompt": "consent",
+        "scope": "openid email profile User.Read",
+        "code_challenge_method": "S256",
+        "validate_iss": False,
+        "claims_options": {
+            "iss": {"essential": True, "validate": False},  # ← DISABLE ISS VALIDATION
+        },
     },
 )
 
@@ -109,20 +114,26 @@ class MicrosoftOAuthParser(BaseOAuthParser):
     async def parse(
         self, client: OAuth, token: dict[str, Any], request: Request
     ) -> OAuthUserInfo:
-        info = await client.parse_id_token(request, token)
-        # Build name if displayName missing
-        name = info.get("displayName")
-        if not name:
-            name = (
-                f"{info.get('givenName', '')} {info.get('surname', '')}".strip() or None
+        # Use full token dict
+        user_info = await client.userinfo(token=token)
+        logger.info(f"{user_info}")
+
+        # SAFELY extract email
+        email = user_info.get("mail") or user_info.get("email")
+        if not email:
+            raise HTTPException(
+                status_code=400, detail="Email not provided by Microsoft"
             )
 
+        # SAFELY extract name
+        name = f"{user_info.get('given_name')} {user_info.get('family_name')}".strip()
+
         return OAuthUserInfo(
-            email=info["email"],
-            name=name,
-            sub=info["sub"],
+            email=email,
+            name=name or user_info["name"],
+            sub=user_info["sub"],
             provider=self.provider,
-            raw=info,
+            raw=user_info,
         )
 
 

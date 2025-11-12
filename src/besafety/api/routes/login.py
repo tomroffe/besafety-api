@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,9 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from besafety.api.deps import CurrentUser, SessionDep, get_current_active_superuser
-from besafety.core import security
-from besafety.core.config import settings
-from besafety.core.security import get_password_hash
+from besafety.core.security import create_tokens, get_password_hash
 from besafety.crud import user as crud
 from besafety.models import Message, NewPassword, Token, UserPublic
 from besafety.utils import (
@@ -21,22 +18,25 @@ from besafety.utils import (
 router = APIRouter(tags=["Login"])
 
 
-@router.post("/login/access-token")
+@router.post("/login/access-token", response_model=Token)
 def login_access_token(
     session: SessionDep, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]
 ) -> Token:
     """
-    OAuth2 compatible token login, get an access token for future requests
+    OAuth2 compatible token login, get access + refresh token
     """
     user = crud.authenticate(
         session=session, email=form_data.username, password=form_data.password
     )
     if not user:
         raise HTTPException(status_code=400, detail="Incorrect email or password")
-    elif not user.is_active:
+    if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
-    access_token_expires = timedelta(minutes=settings.access_token_expire_minutes)
-    return Token(access_token=security.create_access_token(user.id))
+
+    _ = crud.set_last_login(session=session, email=user.email)
+
+    tokens = create_tokens(subject=user.email, provider="local")
+    return Token(**tokens)
 
 
 @router.post("/login/test-token", response_model=UserPublic)

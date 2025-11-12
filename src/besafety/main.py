@@ -37,8 +37,8 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"/{settings.api_http_path}/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
-    swagger_ui_oauth2_redirect_url=None,
 )
+
 app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_KEY)
 
 # Set all CORS enabled origins

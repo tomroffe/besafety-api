@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -58,10 +59,37 @@ def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> Any:
     return db_user
 
 
+def set_last_login(*, session: Session, email: str) -> User | None:
+    statement = select(User).where(User.email == email)
+    user = session.exec(statement).first()
+
+    if user:
+        user.last_login = datetime.now(timezone.utc)
+        session.add(user)  # ← Required for SQLModel
+        session.commit()  # ← Commit the change
+        session.refresh(user)  # ← Optional: reload from DB
+    return user
+
+
 def get_user_by_email(*, session: Session, email: str) -> User | None:
     statement = select(User).where(User.email == email)
     session_user = session.exec(statement).first()
     return session_user
+
+
+def get_user_by_provider(
+    *, session: Session, provider: str, provider_id: str
+) -> User | None:
+    statement = (
+        select(UserSocialProvider)
+        .where(UserSocialProvider.provider == provider)
+        .where(UserSocialProvider.provider_id == provider_id)
+    )
+    session_user = session.exec(statement).first()
+    if session_user:
+        return session_user.user
+    else:
+        return None
 
 
 def get_social_provider(

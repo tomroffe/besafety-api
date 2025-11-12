@@ -1,4 +1,3 @@
-# backend/app/core/security.py
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -8,43 +7,42 @@ from pwdlib import PasswordHash
 from besafety.core.config import settings
 
 password_hash = PasswordHash.recommended()
-ACCESS_TOKEN_EXPIRE_MINUTES = settings.access_token_expire_minutes
-REFRESH_TOKEN_EXPIRE_DAYS = settings.refresh_token_expire_days
 
 
-def create_access_token(subject: Any) -> str:
+def create_access_token(subject: Any, provider: str | None = "local") -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=settings.access_token_expire_minutes
     )
     to_encode = {
         "exp": expire,
-        "iat": datetime.now(timezone.utc),  # ← ISSUED AT (critical!)
+        "iat": datetime.now(timezone.utc),
         "scope": "access_token",
         "sub": str(subject),
+        "provider": provider or "local",
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.algorithm)
 
 
-def create_refresh_token(subject: Any) -> str:
+def create_refresh_token(subject: Any, provider: str | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
-        days=settings.refresh_token_expire_days
+        days=settings.refresh_token_expire_days or 30
     )
     to_encode = {
         "exp": expire,
         "iat": datetime.now(timezone.utc),
         "scope": "refresh_token",
         "sub": str(subject),
+        "provider": provider or "local",
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.algorithm)
 
 
-def create_tokens(subject: Any) -> dict[str, str]:
-    """Return both tokens — used in login, register, social login"""
+def create_tokens(subject: Any, provider: str | None = None) -> dict:
     return {
-        "access_token": create_access_token(subject),
-        "refresh_token": create_refresh_token(subject),
+        "access_token": create_access_token(subject, provider),
+        "refresh_token": create_refresh_token(subject, provider),
         "token_type": "bearer",
-        "expires_in": f"{settings.access_token_expire_minutes * 60}",
+        "expires_in": settings.access_token_expire_minutes * 60,
     }
 
 

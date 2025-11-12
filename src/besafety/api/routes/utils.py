@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends
-from fastapi_sso.sso.base import OpenID
 from pydantic.networks import EmailStr
 
 from besafety.api.deps import get_current_active_superuser, get_current_user
@@ -30,8 +29,3 @@ def test_email(email_to: EmailStr) -> Message:
 @router.get("/health-check/")
 async def health_check() -> bool:
     return True
-
-
-@router.get("/auth-check/")
-async def auth_check(user: OpenID = Depends(get_current_user)) -> OpenID:
-    return user

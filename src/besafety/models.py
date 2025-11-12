@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime, timezone
 from enum import Enum as PyEnum
 
-from pydantic import EmailStr
+from pydantic import BaseModel, EmailStr
 from pydantic_extra_types.phone_numbers import PhoneNumber
 from sqlmodel import Column, Field, Index, LargeBinary, Relationship, SQLModel
 from sqlmodel import Enum as SQLEnum
@@ -40,6 +40,7 @@ class UserRegister(SQLModel):
 class UserUpdate(UserBase):
     email: EmailStr | None = Field(default=None, max_length=255)  # type: ignore
     password: str | None = Field(default=None, min_length=8, max_length=40)
+    last_login: datetime | None = Field(default=None, nullable=True)
 
 
 class UserUpdateMe(SQLModel):
@@ -47,6 +48,7 @@ class UserUpdateMe(SQLModel):
     email: EmailStr | None = Field(default=None, max_length=255)
     given_name: str | None = Field(default=None, max_length=255)
     family_name: str | None = Field(default=None, max_length=255)
+    last_login: datetime | None = Field(default=None, nullable=True)
 
 
 class UpdatePassword(SQLModel):
@@ -57,7 +59,9 @@ class UpdatePassword(SQLModel):
 # Database model, database table inferred from class name
 class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    hashed_password: str | None = Field(default=None, nullable=True)
+    created: datetime = Field(default=datetime.now(timezone.utc), nullable=True)
+    last_login: datetime | None = Field(default=None, nullable=True)
+    hashed_password: str | None = Field(default=None)
     registrations: list["Registration"] = Relationship(
         back_populates="user", cascade_delete=True
     )
@@ -67,12 +71,7 @@ class User(UserBase, table=True):
 
 
 class UserSocialProvider(SQLModel, table=True):
-    id: uuid.UUID = Field(
-        default_factory=uuid.uuid4,
-        primary_key=True,
-        nullable=False,
-    )
-
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True, nullable=False)
     provider: str = Field(
         max_length=50,
         nullable=False,
@@ -85,11 +84,8 @@ class UserSocialProvider(SQLModel, table=True):
         index=True,
         description="The 'sub' claim from the provider",
     )
-
     user_id: uuid.UUID = Field(
-        foreign_key="user.id",
-        nullable=False,
-        ondelete="CASCADE",
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
     user: User = Relationship(back_populates="providers")
 
@@ -114,6 +110,8 @@ class UserSocialProvider(SQLModel, table=True):
 # Properties to return via API, id is always required
 class UserPublic(UserBase):
     id: uuid.UUID
+    created: datetime
+    last_login: datetime
 
 
 class UsersPublic(SQLModel):
@@ -246,14 +244,20 @@ class RegistrationRead(RegistrationBase):
 
 
 # JSON payload containing access token
-class Token(SQLModel):
+class Token(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
+    expires_in: int  # seconds
 
 
 # Contents of JWT token
-class TokenPayload(SQLModel):
-    sub: str | None = None
+class TokenPayload(BaseModel):
+    sub: str
+    provider: str = "local"
+    scope: str
+    exp: int
+    iat: int
 
 
 # class IRATALevel(int, Enum):
